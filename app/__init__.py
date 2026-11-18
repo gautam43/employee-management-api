@@ -1,9 +1,11 @@
 import logging
 import os
-from flask import Flask, jsonify
+from flask import Flask, jsonify, redirect
+from flask_swagger_ui import get_swaggerui_blueprint
 from sqlalchemy.exc import SQLAlchemyError
 from .extensions import db
 from .routes import api
+from .openapi import build_spec
 
 
 def create_app(test_config=None):
@@ -25,6 +27,23 @@ def create_app(test_config=None):
         raise RuntimeError("DATABASE_URL is required outside testing")
     db.init_app(app)
     app.register_blueprint(api)
+    app.extensions["openapi_spec"] = build_spec()
+
+    swagger_ui = get_swaggerui_blueprint(
+        "/docs",
+        "/openapi.json",
+        config={"app_name": "Employee Management API"},
+    )
+    app.register_blueprint(swagger_ui)
+
+    @app.get("/docs")
+    def swagger_docs_root():
+        return redirect("/docs/", code=302)
+
+    @app.get("/openapi.json")
+    def openapi_json():
+        return jsonify(app.extensions["openapi_spec"])
+
     if not app.config.get("TESTING"):
         with app.app_context():
             db.create_all()

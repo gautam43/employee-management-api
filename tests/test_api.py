@@ -8,6 +8,27 @@ def test_health_endpoints(client):
     assert client.get("/ready").status_code == 200
 
 
+def test_openapi_spec_and_swagger_ui(client):
+    spec_response = client.get("/openapi.json")
+    assert spec_response.status_code == 200
+    spec = spec_response.json
+    assert spec["openapi"].startswith("3.")
+    assert set(spec["paths"]) == {"/", "/health", "/ready", "/employees", "/employees/{id}"}
+    assert {"get", "post"}.issubset(spec["paths"]["/employees"])
+    assert {"get", "put", "delete"}.issubset(spec["paths"]["/employees/{id}"])
+    assert "EmployeeInput" in spec["components"]["schemas"]
+    assert "400" in spec["paths"]["/employees"]["post"]["responses"]
+    assert "409" in spec["paths"]["/employees"]["post"]["responses"]
+    create_body = spec["paths"]["/employees"]["post"]["requestBody"]
+    assert create_body["content"]["application/json"]["examples"]["employee"]["value"]["first_name"] == "Ada"
+    update_body = spec["paths"]["/employees/{id}"]["put"]["requestBody"]
+    assert update_body["content"]["application/json"]["examples"]["employee"]["value"]["designation"] == "Senior Developer"
+
+    docs_response = client.get("/docs", follow_redirects=True)
+    assert docs_response.status_code == 200
+    assert b"swagger-ui" in docs_response.data.lower()
+
+
 def test_crud_and_pagination(client, employee_payload):
     response = client.post("/employees", json=employee_payload)
     assert response.status_code == 201

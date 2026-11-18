@@ -86,6 +86,8 @@ On macOS/Linux, use `cp .env.example .env`, edit the password, then run `docker 
 
 All errors have the shape `{"error":{"code":"...","message":"...","details":{...}}}`. Employee creation and updates require all seven business fields. Dates use `YYYY-MM-DD`; salary must be positive. Email comparison is case-insensitive. Pagination defaults to page 1 and 20 rows, with a maximum of 100 rows per page.
 
+Interactive Swagger UI is available at [http://localhost:8000/docs](http://localhost:8000/docs); the OpenAPI 3 JSON document is served at [http://localhost:8000/openapi.json](http://localhost:8000/openapi.json). Swagger UI includes request examples for both employee creation and replacement, response schemas, and documented validation and database error codes.
+
 ### Routes
 
 | Method | Path | Result |
@@ -93,6 +95,8 @@ All errors have the shape `{"error":{"code":"...","message":"...","details":{...
 | GET | `/` | Service information |
 | GET | `/health` | Liveness probe; does not require database |
 | GET | `/ready` | Readiness probe, including `SELECT 1` |
+| GET | `/docs` | Interactive Swagger UI |
+| GET | `/openapi.json` | OpenAPI 3 specification |
 | GET | `/employees?page=1&per_page=20` | Paginated employee list |
 | GET | `/employees/{id}` | One employee |
 | POST | `/employees` | Create employee (201) |
