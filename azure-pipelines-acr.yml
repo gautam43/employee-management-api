@@ -1,0 +1,100 @@
+
+trigger:
+  branches:
+    include:
+      - master
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  pythonVersion: '3.12'
+  acrName: 'acremployeedevops'
+  acrLoginServer: 'acremployeedevops.azurecr.io'
+  imageRepository: 'employee-management-api'
+  imageTag: '$(Build.BuildId)'
+  azureServiceConnection: 'sc-azure-employee-devops'
+
+stages:
+
+# =====================================
+# STAGE 1: BUILD AND TEST
+# =====================================
+- stage: BuildAndTest
+  displayName: Build and Test
+
+  jobs:
+  - job: Test
+    displayName: Run Python Tests
+
+    steps:
+    - checkout: self
+
+    - task: UsePythonVersion@0
+      displayName: Setup Python
+      inputs:
+        versionSpec: '$(pythonVersion)'
+
+    - script: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pytest
+      displayName: Install Dependencies
+
+    - script: |
+        mkdir -p $(Common.TestResultsDirectory)
+        python -m pytest -v \
+          --junitxml=$(Common.TestResultsDirectory)/pytest-results.xml
+      displayName: Run Unit Tests
+
+    - task: PublishTestResults@2
+      displayName: Publish Test Results
+      condition: succeededOrFailed()
+      inputs:
+        testResultsFormat: JUnit
+        testResultsFiles: pytest-results.xml
+        searchFolder: $(Common.TestResultsDirectory)
+        failTaskOnFailedTests: true
+
+# =====================================
+# STAGE 2: BUILD AND PUSH DOCKER IMAGE
+# =====================================
+- stage: BuildAndPush
+  displayName: Build and Push to ACR
+  dependsOn: BuildAndTest
+  condition: succeeded()
+
+  jobs:
+  - job: Docker
+    displayName: Docker Build and Push
+
+    steps:
+    - checkout: self
+
+    - task: AzureCLI@2
+      displayName: Login, Build and Push to ACR
+      inputs:
+        azureSubscription: '$(azureServiceConnection)'
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          set -e
+
+          echo "Logging into Azure Container Registry..."
+
+          az acr login --name $(acrName)
+
+          echo "Building Docker image..."
+
+          docker build \
+            -t $(acrLoginServer)/$(imageRepository):$(imageTag) \
+            .
+
+          echo "Pushing Docker image..."
+
+          docker push \
+            $(acrLoginServer)/$(imageRepository):$(imageTag)
+
+          echo "Image successfully pushed!"
+
+          echo "Image: $(acrLoginServer)/$(imageRepository):$(imageTag)"
