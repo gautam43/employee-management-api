@@ -44,10 +44,6 @@ def create_app(test_config=None):
     def openapi_json():
         return jsonify(app.extensions["openapi_spec"])
 
-    if not app.config.get("TESTING"):
-        with app.app_context():
-            db.create_all()
-
     level = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
     logging.basicConfig(level=level, format='{"timestamp":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","message":"%(message)s"}')
     app.logger.setLevel(level)
