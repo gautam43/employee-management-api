@@ -150,8 +150,6 @@ stages:
             --name "$(migrationJobName)" \
             --resource-group "$(resourceGroup)" \
             --image "$IMAGE" \
-            --command flask \
-            --args "--app" "app" "db" "upgrade" \
             --query name \
             --output tsv)
 
