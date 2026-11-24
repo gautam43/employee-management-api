@@ -6,7 +6,7 @@ A small, production-style Flask REST API for learning container builds, PostgreS
 
 `app/__init__.py` creates the Flask app and selects configuration from `APP_ENV`. `app/routes.py` implements the HTTP contract, `app/models.py` defines the employee table, and `app/extensions.py` owns the SQLAlchemy extension. `wsgi.py` exposes the app to Gunicorn. PostgreSQL is the normal runtime database; tests use an isolated temporary SQLite file.
 
-The API creates its tables at startup through Flask-SQLAlchemy's `create_all` to keep the training setup self-contained. Production deployments should move schema changes to a migration workflow before scaling replicas.
+Database schema changes are managed through Flask-Migrate and committed Alembic migration scripts. Application startup does not create or change database tables. See [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md) for the developer workflow.
 
 ## Prerequisites
 
@@ -146,4 +146,4 @@ Tests build an isolated database under pytest's temporary directory. They cover 
 
 ## Limitations
 
-This training implementation uses `db.create_all()` at application startup. Add Alembic/Flask-Migrate before deploying schema changes or multiple replicas. Authentication, authorization, rate limiting, and employee search/filtering are outside this project's scope. Use a managed secret store and TLS for production database connections.
+Authentication, authorization, rate limiting, and employee search/filtering are outside this project's scope. Use a managed secret store and TLS for production database connections.

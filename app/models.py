@@ -12,6 +12,7 @@ class Employee(db.Model):
     first_name = db.Column(db.String(100), nullable=False)
     last_name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(254), nullable=False, unique=True, index=True)
+    phone = db.Column(db.String(20), nullable=True)
     department = db.Column(db.String(100), nullable=False)
     designation = db.Column(db.String(100), nullable=False)
     salary = db.Column(db.Numeric(12, 2), nullable=False)

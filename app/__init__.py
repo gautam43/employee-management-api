@@ -3,9 +3,10 @@ import os
 from flask import Flask, jsonify, redirect
 from flask_swagger_ui import get_swaggerui_blueprint
 from sqlalchemy.exc import SQLAlchemyError
-from .extensions import db
+from .extensions import db, migrate
 from .routes import api
 from .openapi import build_spec
+from . import models as _models
 
 
 def create_app(test_config=None):
@@ -26,6 +27,7 @@ def create_app(test_config=None):
     if not app.config.get("SQLALCHEMY_DATABASE_URI"):
         raise RuntimeError("DATABASE_URL is required outside testing")
     db.init_app(app)
+    migrate.init_app(app, db)
     app.register_blueprint(api)
     app.extensions["openapi_spec"] = build_spec()
 
