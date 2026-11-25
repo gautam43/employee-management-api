@@ -106,7 +106,7 @@ stages:
     - script: |
         mkdir -p $(Common.TestResultsDirectory)
 
-        python -m pytest -v \
+        python3 -m pytest -v \
           --junitxml=$(Common.TestResultsDirectory)/pytest-results.xml
       displayName: Run Unit Tests
 
