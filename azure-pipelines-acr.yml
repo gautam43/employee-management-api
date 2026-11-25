@@ -54,6 +54,16 @@ stages:
           pip | "$(Agent.OS)"
         path: $(Pipeline.Workspace)/.pip
 
+    - script: |
+        echo "Checking PyPI connectivity..."
+
+        curl -Iv --connect-timeout 15 https://pypi.org/simple/flask/
+
+        echo "Checking package CDN..."
+
+        curl -Iv --connect-timeout 15 https://files.pythonhosted.org/
+      displayName: Diagnose PyPI connectivity
+
     # -------------------------------------
     # INSTALL DEPENDENCIES
     # -------------------------------------
