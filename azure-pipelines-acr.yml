@@ -75,7 +75,7 @@ stages:
         for attempt in 1 2 3; do
           echo "Dependency installation attempt: $attempt/3"
 
-          if python -m pip install \
+          if python3 -m pip install \
             --cache-dir "$PIP_CACHE_DIR" \
             --disable-pip-version-check \
             --retries 15 \
