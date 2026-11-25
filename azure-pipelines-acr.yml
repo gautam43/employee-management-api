@@ -42,16 +42,57 @@ stages:
       inputs:
         versionSpec: '$(pythonVersion)'
 
+    # -------------------------------------
+    # CACHE PYTHON PACKAGES
+    # -------------------------------------
+    - task: Cache@2
+      displayName: Cache Python packages
+      inputs:
+        key: 'pip | "$(Agent.OS)" | Python$(pythonVersion) | requirements.txt'
+        restoreKeys: |
+          pip | "$(Agent.OS)" | Python$(pythonVersion)
+          pip | "$(Agent.OS)"
+        path: $(Pipeline.Workspace)/.pip
+
+    # -------------------------------------
+    # INSTALL DEPENDENCIES
+    # -------------------------------------
     - script: |
-        python -m pip --version
-        python -m pip install \
-          --no-cache-dir \
-          --disable-pip-version-check \
-          --retries 10 \
-          --timeout 120 \
-          -r requirements.txt
+        set -e
+
+        PIP_CACHE_DIR="$(Pipeline.Workspace)/.pip"
+
+        for attempt in 1 2 3; do
+          echo "Dependency installation attempt: $attempt/3"
+
+          if python -m pip install \
+            --cache-dir "$PIP_CACHE_DIR" \
+            --disable-pip-version-check \
+            --retries 15 \
+            --timeout 120 \
+            --resume-retries 10 \
+            --prefer-binary \
+            -r requirements.txt; then
+
+            echo "Dependencies installed successfully."
+            exit 0
+          fi
+
+          echo "Dependency installation failed on attempt $attempt."
+
+          if [ "$attempt" -lt 3 ]; then
+            echo "Waiting 20 seconds before retry..."
+            sleep 20
+          fi
+        done
+
+        echo "Dependency installation failed after 3 attempts."
+        exit 1
       displayName: Install Python dependencies
 
+    # -------------------------------------
+    # RUN TESTS
+    # -------------------------------------
     - script: |
         mkdir -p $(Common.TestResultsDirectory)
 
@@ -59,6 +100,9 @@ stages:
           --junitxml=$(Common.TestResultsDirectory)/pytest-results.xml
       displayName: Run Unit Tests
 
+    # -------------------------------------
+    # PUBLISH TEST RESULTS
+    # -------------------------------------
     - task: PublishTestResults@2
       displayName: Publish Test Results
       condition: succeededOrFailed()
@@ -144,8 +188,9 @@ stages:
           echo "Image: $IMAGE"
           echo "Job: $(migrationJobName)"
 
-          # Start the existing Container Apps Job using
-          # the image built in this pipeline execution.
+          # Start the existing Container Apps Job.
+          # Only the image is overridden.
+          # The Job's existing command and arguments remain unchanged.
           EXECUTION_NAME=$(az containerapp job start \
             --name "$(migrationJobName)" \
             --resource-group "$(resourceGroup)" \
@@ -153,14 +198,16 @@ stages:
             --query name \
             --output tsv)
 
-          if [ -z "$EXECUTION_NAME" ]; then
+          if [ -z "$EXECUTION_NAME" ] || [ "$EXECUTION_NAME" = "None" ]; then
             echo "ERROR: Could not retrieve migration execution name."
             exit 1
           fi
 
           echo "Migration execution: $EXECUTION_NAME"
 
-          # Wait for migration completion.
+          # -------------------------------------
+          # WAIT FOR MIGRATION COMPLETION
+          # -------------------------------------
           MAX_ATTEMPTS=60
           SLEEP_SECONDS=30
 
@@ -183,7 +230,7 @@ stages:
                 exit 0
                 ;;
 
-              Failed|Stopped)
+              Failed|Stopped|Cancelled)
                 echo "ERROR: Database migration failed."
                 exit 1
                 ;;
@@ -193,7 +240,7 @@ stages:
                 ;;
 
               *)
-                echo "Waiting for migration status: $STATUS"
+                echo "Unexpected migration status: $STATUS"
                 sleep "$SLEEP_SECONDS"
                 ;;
             esac
