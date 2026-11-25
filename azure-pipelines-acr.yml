@@ -48,9 +48,9 @@ stages:
     - task: Cache@2
       displayName: Cache Python packages
       inputs:
-        key: 'pip | "$(Agent.OS)" | Python$(pythonVersion) | requirements.txt'
+        key: 'pip | "$(Agent.OS)" | "Python-$(pythonVersion)" | requirements.txt'
         restoreKeys: |
-          pip | "$(Agent.OS)" | Python$(pythonVersion)
+          pip | "$(Agent.OS)" | "Python-$(pythonVersion)"
           pip | "$(Agent.OS)"
         path: $(Pipeline.Workspace)/.pip
 
