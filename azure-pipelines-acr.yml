@@ -9,8 +9,8 @@ pool:
 
 variables:
   pythonVersion: '3.12'
-  acrName: 'acremployeedevopstest'
-  acrLoginServer: 'acremployeedevopstest.azurecr.io'
+  acrName: 'acremployeedevopstest2'
+  acrLoginServer: 'acremployeedevopstest2.azurecr.io'
   imageRepository: 'employee-management-api'
   imageTag: '$(Build.BuildId)'
   azureServiceConnection: 'sc-azure-employee-devops-test'
