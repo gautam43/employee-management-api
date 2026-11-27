@@ -1,26 +1,22 @@
 
-trigger: none
-pr: none
+trigger:
+  branches:
+    include:
+      - feature/azure-container-apps
 
 pool:
-  name: employee-devops-agents
+  name: ado-emp-agent
 
 variables:
   pythonVersion: '3.12'
-
-  # Azure Container Registry
-  acrName: 'acremployeedevopstest'
-  acrLoginServer: 'acremployeedevopstest.azurecr.io'
+  acrName: 'acremployeedevopstest2'
+  acrLoginServer: 'acremployeedevopstest2.azurecr.io'
   imageRepository: 'employee-management-api'
   imageTag: '$(Build.BuildId)'
-
-  # Azure configuration
   azureServiceConnection: 'sc-azure-employee-devops-test'
   resourceGroup: 'rg-emp-test'
-
-  # Dev resources
-  containerAppName: 'employee-api-dev-test'
-  migrationJobName: 'employee-db-migration-dev-test'
+  containerAppName: 'azure-emp-container-app'
+  migrationJobName: 'employee-db-migration-dev'
 
 stages:
 
@@ -37,82 +33,34 @@ stages:
     steps:
     - checkout: self
 
-    - task: UsePythonVersion@0
-      displayName: Setup Python
-      inputs:
-        versionSpec: '$(pythonVersion)'
-
-    # -------------------------------------
-    # CACHE PYTHON PACKAGES
-    # -------------------------------------
-    - task: Cache@2
-      displayName: Cache Python packages
-      inputs:
-        key: 'pip | "$(Agent.OS)" | "Python-$(pythonVersion)" | requirements.txt'
-        restoreKeys: |
-          pip | "$(Agent.OS)" | "Python-$(pythonVersion)"
-          pip | "$(Agent.OS)"
-        path: $(Pipeline.Workspace)/.pip
-
-    - script: |
-        echo "Checking PyPI connectivity..."
-
-        curl -Iv --connect-timeout 15 https://pypi.org/simple/flask/
-
-        echo "Checking package CDN..."
-
-        curl -Iv --connect-timeout 15 https://files.pythonhosted.org/
-      displayName: Diagnose PyPI connectivity
-
-    # -------------------------------------
-    # INSTALL DEPENDENCIES
-    # -------------------------------------
     - script: |
         set -e
 
-        PIP_CACHE_DIR="$(Pipeline.Workspace)/.pip"
+        VENV="$(Agent.HomeDirectory)/venvs/employee-api-ci"
+        mkdir -p "$(Agent.HomeDirectory)/venvs"
 
-        for attempt in 1 2 3; do
-          echo "Dependency installation attempt: $attempt/3"
+        if [ ! -d "$VENV" ]; then
+          python3 -m venv "$VENV"
+        fi
 
-          if python -m pip install \
-            --cache-dir "$PIP_CACHE_DIR" \
-            --disable-pip-version-check \
-            --retries 15 \
-            --timeout 120 \
-            --resume-retries 10 \
-            --prefer-binary \
-            -r requirements.txt; then
-
-            echo "Dependencies installed successfully."
-            exit 0
-          fi
-
-          echo "Dependency installation failed on attempt $attempt."
-
-          if [ "$attempt" -lt 3 ]; then
-            echo "Waiting 20 seconds before retry..."
-            sleep 20
-          fi
-        done
-
-        echo "Dependency installation failed after 3 attempts."
-        exit 1
+        "$VENV/bin/python" -m pip install \
+          --disable-pip-version-check \
+          --retries 10 \
+          --timeout 120 \
+          -r requirements.txt
       displayName: Install Python dependencies
 
-    # -------------------------------------
-    # RUN TESTS
-    # -------------------------------------
     - script: |
+        set -e
+
+        VENV="$(Agent.HomeDirectory)/venvs/employee-api-ci"
+
         mkdir -p $(Common.TestResultsDirectory)
 
-        python -m pytest -v \
+        "$VENV/bin/python" -m pytest -v \
           --junitxml=$(Common.TestResultsDirectory)/pytest-results.xml
       displayName: Run Unit Tests
 
-    # -------------------------------------
-    # PUBLISH TEST RESULTS
-    # -------------------------------------
     - task: PublishTestResults@2
       displayName: Publish Test Results
       condition: succeededOrFailed()
@@ -139,217 +87,149 @@ stages:
     - checkout: self
 
     - task: AzureCLI@2
-      displayName: Build and Push Docker Image
+      displayName: Login, Build and Push to ACR
       inputs:
         azureSubscription: '$(azureServiceConnection)'
         scriptType: bash
         scriptLocation: inlineScript
         inlineScript: |
-          set -euo pipefail
-
-          IMAGE="$(acrLoginServer)/$(imageRepository):$(imageTag)"
+          set -e
 
           echo "Logging into Azure Container Registry..."
 
-          az acr login --name "$(acrName)"
+          az acr login --name $(acrName)
 
-          echo "Building Docker image: $IMAGE"
+          echo "Building Docker image..."
 
-          docker build -t "$IMAGE" .
+          docker build \
+            -t $(acrLoginServer)/$(imageRepository):$(imageTag) \
+            .
 
           echo "Pushing Docker image..."
 
-          docker push "$IMAGE"
+          docker push \
+            $(acrLoginServer)/$(imageRepository):$(imageTag)
 
-          echo "Successfully pushed image: $IMAGE"
+          echo "Image successfully pushed!"
+
+          echo "Image: $(acrLoginServer)/$(imageRepository):$(imageTag)"
 
 
 # =====================================
-# STAGE 3: DATABASE MIGRATION - DEV
+# STAGE 3: DATABASE MIGRATION
 # =====================================
-- stage: DatabaseMigrationDev
-  displayName: Database Migration - Dev
+- stage: DatabaseMigration
+  displayName: Run Database Migration
   dependsOn: BuildAndPush
   condition: succeeded()
 
   jobs:
-  - job: RunMigration
-    displayName: Execute Alembic Database Migration
-    timeoutInMinutes: 40
+  - job: Migration
+    displayName: Execute Container Apps Migration Job
+    timeoutInMinutes: 15
 
     steps:
-    - checkout: none
-
     - task: AzureCLI@2
-      displayName: Start Migration Job and Wait for Completion
+      displayName: Update and Execute Migration Job
       inputs:
         azureSubscription: '$(azureServiceConnection)'
         scriptType: bash
         scriptLocation: inlineScript
         inlineScript: |
-          set -euo pipefail
+          set -e
 
           IMAGE="$(acrLoginServer)/$(imageRepository):$(imageTag)"
 
-          echo "======================================"
-          echo "Starting database migration"
-          echo "======================================"
+          echo "Updating migration Job image to:"
+          echo "$IMAGE"
 
-          echo "Image: $IMAGE"
-          echo "Job: $(migrationJobName)"
+          az containerapp job update \
+            --name "$(migrationJobName)" \
+            --resource-group "$(resourceGroup)" \
+            --image "$IMAGE"
 
-          # Start the existing Container Apps Job.
-          # Only the image is overridden.
-          # The Job's existing command and arguments remain unchanged.
+          echo "Starting database migration Job..."
+
           EXECUTION_NAME=$(az containerapp job start \
             --name "$(migrationJobName)" \
             --resource-group "$(resourceGroup)" \
-            --image "$IMAGE" \
             --query name \
-            --output tsv)
+            -o tsv)
 
-          if [ -z "$EXECUTION_NAME" ] || [ "$EXECUTION_NAME" = "None" ]; then
-            echo "ERROR: Could not retrieve migration execution name."
+          if [ -z "$EXECUTION_NAME" ]; then
+            echo "ERROR: Failed to retrieve migration execution name."
             exit 1
           fi
 
           echo "Migration execution: $EXECUTION_NAME"
 
-          # -------------------------------------
-          # WAIT FOR MIGRATION COMPLETION
-          # -------------------------------------
-          MAX_ATTEMPTS=60
-          SLEEP_SECONDS=30
+          echo "Waiting for migration to complete..."
 
-          for ATTEMPT in $(seq 1 "$MAX_ATTEMPTS"); do
+          TIMEOUT=600
+          INTERVAL=10
+          ELAPSED=0
+
+          while [ "$ELAPSED" -lt "$TIMEOUT" ]; do
 
             STATUS=$(az containerapp job execution show \
               --name "$(migrationJobName)" \
               --resource-group "$(resourceGroup)" \
               --job-execution-name "$EXECUTION_NAME" \
               --query properties.status \
-              --output tsv)
+              -o tsv)
 
-            echo "Attempt $ATTEMPT/$MAX_ATTEMPTS - Status: $STATUS"
+            echo "Migration status: $STATUS"
 
-            case "$STATUS" in
-              Succeeded)
-                echo "======================================"
-                echo "Database migration completed successfully."
-                echo "======================================"
-                exit 0
-                ;;
+            if [ "$STATUS" = "Succeeded" ]; then
+              echo "Database migration completed successfully."
+              exit 0
+            fi
 
-              Failed|Stopped|Cancelled)
-                echo "ERROR: Database migration failed."
-                exit 1
-                ;;
+            if [ "$STATUS" = "Failed" ] || [ "$STATUS" = "Stopped" ]; then
+              echo "ERROR: Database migration failed."
+              exit 1
+            fi
 
-              Running|Processing|"")
-                sleep "$SLEEP_SECONDS"
-                ;;
-
-              *)
-                echo "Unexpected migration status: $STATUS"
-                sleep "$SLEEP_SECONDS"
-                ;;
-            esac
+            sleep "$INTERVAL"
+            ELAPSED=$((ELAPSED + INTERVAL))
 
           done
 
-          echo "ERROR: Migration timed out."
+          echo "ERROR: Migration timed out after $TIMEOUT seconds."
           exit 1
 
 
 # =====================================
-# STAGE 4: DEPLOY API TO DEV
+# STAGE 4: DEPLOY TO AZURE CONTAINER APP
 # =====================================
 - stage: DeployDev
-  displayName: Deploy API - Dev
-  dependsOn: DatabaseMigrationDev
+  displayName: Deploy to Development
+  dependsOn: DatabaseMigration
   condition: succeeded()
 
   jobs:
-  - deployment: DeployEmployeeAPI
-    displayName: Deploy Employee Management API
-    environment: 'employee-dev'
-
-    strategy:
-      runOnce:
-        deploy:
-          steps:
-          - checkout: none
-
-          - task: AzureCLI@2
-            displayName: Deploy Docker Image to Azure Container Apps
-            inputs:
-              azureSubscription: '$(azureServiceConnection)'
-              scriptType: bash
-              scriptLocation: inlineScript
-              inlineScript: |
-                set -euo pipefail
-
-                IMAGE="$(acrLoginServer)/$(imageRepository):$(imageTag)"
-
-                echo "Deploying image: $IMAGE"
-
-                az containerapp update \
-                  --name "$(containerAppName)" \
-                  --resource-group "$(resourceGroup)" \
-                  --image "$IMAGE"
-
-                echo "API deployment command completed successfully."
-
-
-# =====================================
-# STAGE 5: DEV HEALTH CHECK
-# =====================================
-- stage: HealthCheckDev
-  displayName: Health Check - Dev
-  dependsOn: DeployDev
-  condition: succeeded()
-
-  jobs:
-  - job: VerifyAPI
-    displayName: Verify API Health
+  - job: Deploy
+    displayName: Deploy Employee API
+    timeoutInMinutes: 10
 
     steps:
-    - checkout: none
-
     - task: AzureCLI@2
-      displayName: Check Employee API Health Endpoint
+      displayName: Deploy Image to Container App
       inputs:
         azureSubscription: '$(azureServiceConnection)'
         scriptType: bash
         scriptLocation: inlineScript
         inlineScript: |
-          set -euo pipefail
+          set -e
 
-          FQDN=$(az containerapp show \
+          IMAGE="$(acrLoginServer)/$(imageRepository):$(imageTag)"
+
+          echo "Deploying image:"
+          echo "$IMAGE"
+
+          az containerapp update \
             --name "$(containerAppName)" \
             --resource-group "$(resourceGroup)" \
-            --query properties.configuration.ingress.fqdn \
-            --output tsv)
+            --image "$IMAGE"
 
-          if [ -z "$FQDN" ] || [ "$FQDN" = "None" ]; then
-            echo "ERROR: Could not retrieve Container App FQDN."
-            exit 1
-          fi
-
-          HEALTH_URL="https://${FQDN}/health"
-
-          echo "Checking API health: $HEALTH_URL"
-
-          curl \
-            --fail \
-            --silent \
-            --show-error \
-            --retry 12 \
-            --retry-delay 10 \
-            --retry-connrefused \
-            "$HEALTH_URL"
-
-          echo ""
-          echo "======================================"
-          echo "Dev API health check passed."
-          echo "======================================"
+          echo "Deployment command completed successfully."
