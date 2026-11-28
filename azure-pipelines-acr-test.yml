@@ -208,28 +208,30 @@ stages:
   condition: succeeded()
 
   jobs:
-  - job: Deploy
+  - deployment: DeployDevApp
     displayName: Deploy Employee API
-    timeoutInMinutes: 10
+    environment: 'Dev'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: AzureCLI@2
+            displayName: Deploy Image to Container App
+            inputs:
+              azureSubscription: '$(azureServiceConnection)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -e
 
-    steps:
-    - task: AzureCLI@2
-      displayName: Deploy Image to Container App
-      inputs:
-        azureSubscription: '$(azureServiceConnection)'
-        scriptType: bash
-        scriptLocation: inlineScript
-        inlineScript: |
-          set -e
+                IMAGE="$(acrLoginServer)/$(imageRepository):$(imageTag)"
 
-          IMAGE="$(acrLoginServer)/$(imageRepository):$(imageTag)"
+                echo "Deploying image:"
+                echo "$IMAGE"
 
-          echo "Deploying image:"
-          echo "$IMAGE"
+                az containerapp update \
+                  --name "$(containerAppName)" \
+                  --resource-group "$(resourceGroup)" \
+                  --image "$IMAGE"
 
-          az containerapp update \
-            --name "$(containerAppName)" \
-            --resource-group "$(resourceGroup)" \
-            --image "$IMAGE"
-
-          echo "Deployment command completed successfully."
+                echo "Deployment command completed successfully."
