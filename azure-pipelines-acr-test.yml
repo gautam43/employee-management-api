@@ -28,7 +28,7 @@ stages:
 
   jobs:
   - deployment: Test
-    displayName: Run Python Tests
+    displayName: Run Python Tests dummy
     environment: 'Dev'
     strategy:
       runOnce:
