@@ -85,7 +85,7 @@ stages:
 
   jobs:
   - job: Docker
-    displayName: Docker Build and Push
+    displayName: Docker Build and Push test
 
     steps:
     - checkout: self
