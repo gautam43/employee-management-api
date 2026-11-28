@@ -84,7 +84,7 @@ stages:
   condition: succeeded()
 
   jobs:
-  - deployment: Docker
+  - job: Docker
     displayName: Docker Build and Push
 
     steps:
