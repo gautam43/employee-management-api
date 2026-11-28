@@ -20,7 +20,7 @@ stages:
 # =====================================
 # STAGE 1: BUILD AND TEST
 # =====================================
-- stage: BuildAndTest
+- stage: BuildAndTest1
   displayName: Build and Test
 
   jobs:
