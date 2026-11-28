@@ -27,48 +27,52 @@ stages:
   displayName: Build and Test
 
   jobs:
-  - job: Test
+  - deployment: Test
     displayName: Run Python Tests
+    environment: 'Dev'
+    strategy:
+      runOnce:
+        deploy:
 
-    steps:
-    - checkout: self
+          steps:
+          - checkout: self
 
-    - script: |
-        set -e
+          - script: |
+              set -e
 
-        VENV="$(Agent.HomeDirectory)/venvs/employee-api-ci"
-        mkdir -p "$(Agent.HomeDirectory)/venvs"
+              VENV="$(Agent.HomeDirectory)/venvs/employee-api-ci"
+              mkdir -p "$(Agent.HomeDirectory)/venvs"
 
-        if [ ! -d "$VENV" ]; then
-          python3 -m venv "$VENV"
-        fi
+              if [ ! -d "$VENV" ]; then
+                python3 -m venv "$VENV"
+              fi
 
-        "$VENV/bin/python" -m pip install \
-          --disable-pip-version-check \
-          --retries 10 \
-          --timeout 120 \
-          -r requirements.txt
-      displayName: Install Python dependencies
+              "$VENV/bin/python" -m pip install \
+                --disable-pip-version-check \
+                --retries 10 \
+                --timeout 120 \
+                -r requirements.txt
+            displayName: Install Python dependencies
 
-    - script: |
-        set -e
+          - script: |
+              set -e
 
-        VENV="$(Agent.HomeDirectory)/venvs/employee-api-ci"
+              VENV="$(Agent.HomeDirectory)/venvs/employee-api-ci"
 
-        mkdir -p $(Common.TestResultsDirectory)
+              mkdir -p $(Common.TestResultsDirectory)
 
-        "$VENV/bin/python" -m pytest -v \
-          --junitxml=$(Common.TestResultsDirectory)/pytest-results.xml
-      displayName: Run Unit Tests
+              "$VENV/bin/python" -m pytest -v \
+                --junitxml=$(Common.TestResultsDirectory)/pytest-results.xml
+            displayName: Run Unit Tests
 
-    - task: PublishTestResults@2
-      displayName: Publish Test Results
-      condition: succeededOrFailed()
-      inputs:
-        testResultsFormat: JUnit
-        testResultsFiles: pytest-results.xml
-        searchFolder: $(Common.TestResultsDirectory)
-        failTaskOnFailedTests: true
+          - task: PublishTestResults@2
+            displayName: Publish Test Results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: pytest-results.xml
+              searchFolder: $(Common.TestResultsDirectory)
+              failTaskOnFailedTests: true
 
 
 # =====================================
@@ -80,7 +84,7 @@ stages:
   condition: succeeded()
 
   jobs:
-  - job: Docker
+  - deployment: Docker
     displayName: Docker Build and Push
 
     steps:
